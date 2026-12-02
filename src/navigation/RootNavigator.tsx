@@ -1,19 +1,38 @@
-// src/navigation/RootNavigator.tsx
-import React from 'react';
+import React, { useEffect } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text } from 'react-native';
 import { CreateScreen } from '../screens/CreateScreen';
 import { DetailScreen } from '../screens/DetailScreen';
 import { EditScreen } from '../screens/EditScreen';
 import { HomeScreen } from '../screens/HomeScreen';
+import { LoginScreen } from '../screens/LoginScreen';
+import { ProfileScreen } from '../screens/ProfileScreen';
+import { RegisterScreen } from '../screens/RegisterScreen';
 import { SavedScreen } from '../screens/SavedScreen';
 import { COLORS } from '../theme';
 import type { HomeStackParamList, RootTabParamList } from './types';
 import { useSavedStore } from '../stores/savedStore';
+import { useAuthStore } from '../stores/authStore';
 
+type AuthStackParamList = {
+  Login: undefined;
+  Register: undefined;
+};
+
+const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 const HomeStack = createNativeStackNavigator<HomeStackParamList>();
+const Tab = createBottomTabNavigator<RootTabParamList>();
+
+function AuthStackNavigator(): React.JSX.Element {
+  return (
+    <AuthStack.Navigator screenOptions={{ headerShown: false }}>
+      <AuthStack.Screen name="Login" component={LoginScreen} />
+      <AuthStack.Screen name="Register" component={RegisterScreen} />
+    </AuthStack.Navigator>
+  );
+}
 
 function HomeStackNavigator(): React.JSX.Element {
   return (
@@ -59,10 +78,7 @@ function HomeStackNavigator(): React.JSX.Element {
     </HomeStack.Navigator>
   );
 }
-
-const Tab = createBottomTabNavigator<RootTabParamList>();
-
-export function RootNavigator(): React.JSX.Element {
+function MainTabsNavigator(): React.JSX.Element {
   const savedCount = useSavedStore((state) => state.savedIds.length);
 
   return (
@@ -76,18 +92,16 @@ export function RootNavigator(): React.JSX.Element {
           let iconName: keyof typeof Ionicons.glyphMap;
           if (route.name === 'Home') {
             iconName = focused ? 'home' : 'home-outline';
-          } else {
+          } else if (route.name === 'Saved') {
             iconName = focused ? 'heart' : 'heart-outline';
+          } else {
+            iconName = focused ? 'person' : 'person-outline';
           }
           return <Ionicons name={iconName} size={size} color={color} />;
         },
       })}
     >
-      <Tab.Screen
-        name="Home"
-        component={HomeStackNavigator}
-        options={{ tabBarLabel: 'Inicio' }}
-      />
+      <Tab.Screen name="Home" component={HomeStackNavigator} options={{ tabBarLabel: 'Inicio' }} />
       <Tab.Screen
         name="Saved"
         component={SavedScreen}
@@ -96,8 +110,29 @@ export function RootNavigator(): React.JSX.Element {
           tabBarBadge: savedCount > 0 ? savedCount : undefined,
         }}
       />
+      <Tab.Screen name="Profile" component={ProfileScreen} options={{ tabBarLabel: 'Perfil' }} />
     </Tab.Navigator>
   );
+}
+
+export function RootNavigator(): React.JSX.Element {
+  const accessToken = useAuthStore((state) => state.accessToken);
+  const isLoading = useAuthStore((state) => state.isLoading);
+  const hydrateSession = useAuthStore((state) => state.hydrateSession);
+
+  useEffect(() => {
+    void hydrateSession();
+  }, [hydrateSession]);
+
+  if (isLoading && !accessToken) {
+    return (
+      <View style={styles.loader}>
+        <ActivityIndicator size="large" color={COLORS.accent} />
+      </View>
+    );
+  }
+
+  return accessToken ? <MainTabsNavigator /> : <AuthStackNavigator />;
 }
 
 const styles = StyleSheet.create({
@@ -106,5 +141,11 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: '300',
     paddingHorizontal: 8,
+  },
+  loader: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
   },
 });

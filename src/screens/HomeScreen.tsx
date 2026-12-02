@@ -1,5 +1,5 @@
 // src/screens/HomeScreen.tsx
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   FlatList,
   Image,
@@ -15,6 +15,7 @@ import { EmptyView } from '../components/EmptyView';
 import { ErrorView } from '../components/ErrorView';
 import { LoadingView } from '../components/LoadingView';
 import { useItems } from '../hooks/useItems';
+import { useUserPreferences } from '../hooks/useUserPreferences';
 import { formatListing } from '../utils/format';
 import { getErrorMessage } from '../services/api';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../theme';
@@ -23,26 +24,38 @@ import type { HomeStackParamList } from '../navigation/types';
 
 type HomeScreenNavProp = NativeStackNavigationProp<HomeStackParamList, 'HomeList'>;
 
+const FILTER_OPTIONS = ['todas', 'adopción', 'venta'] as const;
+
 interface ItemCardProps {
   item: Item;
+  compact: boolean;
   onPress: () => void;
 }
 
-function ItemCard({ item, onPress }: ItemCardProps): React.JSX.Element {
+function ItemCard({ item, compact, onPress }: ItemCardProps): React.JSX.Element {
   return (
     <Pressable
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      style={({ pressed }) => [
+        styles.card,
+        compact && styles.cardCompact,
+        pressed && styles.cardPressed,
+      ]}
       onPress={onPress}
       testID={`item-card-${item.id}`}
     >
-      <Image source={{ uri: item.image }} style={styles.thumbnail} />
+      <Image
+        source={{ uri: item.image }}
+        style={[styles.thumbnail, compact && styles.thumbnailCompact]}
+      />
       <View style={styles.cardContent}>
         <Text style={styles.cardTitle} numberOfLines={1}>
           {item.name}
         </Text>
-        <Text style={styles.cardDescription} numberOfLines={2}>
-          {item.description}
-        </Text>
+        {!compact && (
+          <Text style={styles.cardDescription} numberOfLines={2}>
+            {item.description}
+          </Text>
+        )}
         <Text style={[styles.cardBadge, item.listing === 'sale' && styles.cardBadgeSale]}>
           {formatListing(item)}
         </Text>
@@ -55,23 +68,34 @@ function ItemCard({ item, onPress }: ItemCardProps): React.JSX.Element {
 export function HomeScreen(): React.JSX.Element {
   const navigation = useNavigation<HomeScreenNavProp>();
   const { data, isLoading, isError, error, isFetching, refetch } = useItems();
+  const {
+    defaultSpecies,
+    setDefaultSpecies,
+    compactView,
+    toggleCompactView,
+  } = useUserPreferences();
 
-  // 1) Primera carga: todavía no hay nada que mostrar.
+  const items = useMemo(() => {
+    const list = data ?? [];
+    if (defaultSpecies === 'todas') return list;
+    if (defaultSpecies === 'venta') {
+      return list.filter((entry) => entry.listing === 'sale');
+    }
+    return list.filter((entry) => entry.listing !== 'sale');
+  }, [data, defaultSpecies]);
+
   if (isLoading) {
     return <LoadingView message="Buscando mascotas..." />;
   }
 
-  // 2) Falló la petición: mensaje claro + botón para volver a intentar.
   if (isError) {
     return <ErrorView message={getErrorMessage(error)} onRetry={refetch} />;
   }
 
-  // 3) Éxito. `data` puede ser undefined para TypeScript, por eso el `?? []`.
-  const items = data ?? [];
-
   const renderItem: ListRenderItem<Item> = ({ item }) => (
     <ItemCard
       item={item}
+      compact={compactView}
       onPress={() =>
         navigation.navigate('HomeDetail', { id: item.id, name: item.name })
       }
@@ -90,14 +114,41 @@ export function HomeScreen(): React.JSX.Element {
         onRefresh={refetch}
         ListEmptyComponent={
           <EmptyView
-            title="Aún no hay mascotas"
-            subtitle="Toca el + de arriba para registrar la primera."
+            title="Sin resultados para este filtro"
+            subtitle="Cambia la preferencia guardada o registra una mascota."
           />
         }
         ListHeaderComponent={
-          <Text style={styles.sectionLabel}>
-            {items.length} mascotas en adopción y venta
-          </Text>
+          <View style={styles.headerBlock}>
+            <Text style={styles.sectionLabel}>
+              {items.length} mascotas mostradas · pref: {defaultSpecies}
+            </Text>
+
+            <View style={styles.toolbar}>
+              <View style={styles.chipsRow}>
+                {FILTER_OPTIONS.map((option) => {
+                  const active = defaultSpecies === option;
+                  return (
+                    <Pressable
+                      key={option}
+                      style={[styles.chip, active && styles.chipActive]}
+                      onPress={() => setDefaultSpecies(option)}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {option}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Pressable style={styles.compactBtn} onPress={toggleCompactView}>
+                <Text style={styles.compactBtnText}>
+                  {compactView ? 'Normal' : 'Compacta'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
         }
       />
     </View>
@@ -113,11 +164,56 @@ const styles = StyleSheet.create({
     padding: SPACING.md,
     paddingBottom: SPACING.xl,
   },
+  headerBlock: {
+    marginBottom: SPACING.sm,
+    gap: SPACING.xs,
+  },
   sectionLabel: {
     ...TYPOGRAPHY.label,
     textTransform: 'uppercase',
     letterSpacing: 1,
-    marginBottom: SPACING.sm,
+  },
+  toolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.xs,
+  },
+  chipsRow: {
+    flexDirection: 'row',
+    gap: SPACING.xs,
+  },
+  chip: {
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 6,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+  },
+  chipActive: {
+    backgroundColor: COLORS.textPrimary,
+    borderColor: COLORS.textPrimary,
+  },
+  chipText: {
+    ...TYPOGRAPHY.label,
+    color: COLORS.textPrimary,
+    textTransform: 'capitalize',
+  },
+  chipTextActive: {
+    color: COLORS.background,
+  },
+  compactBtn: {
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 6,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.card,
+  },
+  compactBtnText: {
+    ...TYPOGRAPHY.label,
+    color: COLORS.textPrimary,
   },
   separator: {
     height: SPACING.sm,
@@ -132,6 +228,9 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     gap: SPACING.md,
   },
+  cardCompact: {
+    paddingVertical: SPACING.sm,
+  },
   cardPressed: {
     opacity: 0.7,
   },
@@ -140,6 +239,10 @@ const styles = StyleSheet.create({
     height: 56,
     borderRadius: RADIUS.sm,
     backgroundColor: COLORS.surface,
+  },
+  thumbnailCompact: {
+    width: 42,
+    height: 42,
   },
   cardContent: {
     flex: 1,
